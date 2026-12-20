@@ -30,6 +30,7 @@ public class NothingPacket
     // Device types
     public const int DEVICE_TYPE_TWS = 1;
     public const int DEVICE_TYPE_WATCH = 2;
+    public const int DEVICE_TYPE_HEADPHONE = 6;
 
     /// <summary>Start of frame byte (always 0x55)</summary>
     public byte Sof { get; set; } = DEFAULT_SOF;
@@ -74,8 +75,10 @@ public class NothingPacket
 
     /// <summary>
     /// Set the control field from component values.
+    /// HeadsetSppConnector.sendMessage() in Nothing X 3.10.7 sets both CRC (0x20) and MultiFrame (0x40),
+    /// yielding Control = 0x0160 for TWS devices.
     /// </summary>
-    public void SetControl(int rspCode = 0, bool crc = true, bool multiFrame = false, int deviceType = DEVICE_TYPE_TWS)
+    public void SetControl(int rspCode = 0, bool crc = true, bool multiFrame = true, int deviceType = DEVICE_TYPE_TWS)
     {
         ushort ctrl = (ushort)(rspCode & MASK_RSP_CODE);
         if (crc) ctrl |= MASK_CRC;

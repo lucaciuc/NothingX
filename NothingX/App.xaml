@@ -5,6 +5,7 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/NothingIcons.xaml"/>
                 <ResourceDictionary Source="Themes/NothingTheme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>

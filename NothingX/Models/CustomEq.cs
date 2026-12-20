@@ -25,11 +25,26 @@ public class CustomEq
     }
 
     /// <summary>
+    /// Computes DSP headroom preamp gain (-max(0, band gains)) so boosted bands do not clip DSP output.
+    /// </summary>
+    public void RecalculateTotalGain()
+    {
+        float maxPositive = 0.0f;
+        for (int i = 0; i < Bands.Length; i++)
+        {
+            if (Bands[i].Gain > maxPositive)
+                maxPositive = Bands[i].Gain;
+        }
+        TotalGain = maxPositive > 0.0f ? -maxPositive : 0.0f;
+    }
+
+    /// <summary>
     /// Serializes the custom EQ into the binary payload format for the earbuds.
     /// Payload is EXACTLY 110 bytes for 8 bands.
     /// </summary>
     public byte[] ToPayload()
     {
+        RecalculateTotalGain();
         int size = Bands.Length;
         // 1 byte (ProfileIndex) + 1 byte (size) + 4 bytes (TotalGain) + size * 13 bytes
         byte[] payload = new byte[6 + size * 13];

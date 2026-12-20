@@ -1,0 +1,21 @@
+<UserControl x:Class="NothingX.Controls.AdvancedEqCurveControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Height="170"
+             SizeChanged="OnSizeChanged">
+    <Border Background="#121212"
+            BorderBrush="{StaticResource BrushDivider}"
+            BorderThickness="1"
+            CornerRadius="18"
+            ClipToBounds="True">
+        <Grid Margin="14,12">
+            <!-- Grid lines & labels -->
+            <Canvas x:Name="GridCanvas" IsHitTestVisible="False"/>
+            <!-- Smooth filled frequency response curve -->
+            <Path x:Name="CurveFill" IsHitTestVisible="False"/>
+            <Path x:Name="CurveStroke" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False"/>
+            <!-- Interactive Band Dots -->
+            <Canvas x:Name="NodesCanvas"/>
+        </Grid>
+    </Border>
+</UserControl>

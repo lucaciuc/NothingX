@@ -14,9 +14,13 @@ namespace NothingX.Bluetooth;
 /// </summary>
 public class BluetoothService : IDisposable
 {
-    // Nothing earbuds custom SPP UUID
+    // Nothing / CMF RFCOMM UUIDs verified via ADB dumpsys bluetooth_manager on CMF Buds 2 Plus (B184)
     private static readonly Guid NothingSppUuid = Guid.Parse("AEAC4A03-DFF5-498F-843A-34487CF133EB");
     private static readonly Guid FallbackSppUuid = Guid.Parse("00001105-0000-1000-8000-00805F9B34FB");
+    public static readonly Guid BesOtaSppUuid = Guid.Parse("66666666-6666-6666-6666-666666666666");
+    public static readonly Guid AudiodoAspenSppUuid = Guid.Parse("0000FDB3-D86C-4E01-8B59-3B050B7AFC9C");
+
+    public IReadOnlyList<Guid> DiscoveredServiceUuids { get; private set; } = [];
 
     private StreamSocket? _socket;
     private DataWriter? _writer;
@@ -30,14 +34,15 @@ public class BluetoothService : IDisposable
     public event Action? Disconnected;
     public event Action<string>? LogMessage;
 
-    /// <summary>
-    /// Discover paired Bluetooth devices that may be Nothing earbuds.
-    /// </summary>
-    public async Task<List<(string Name, string Address, ulong BluetoothAddress)>> DiscoverDevicesAsync()
-    {
-        var results = new List<(string Name, string Address, ulong BluetoothAddress)>();
+    private static readonly string[] NothingMacPrefixes = ["2C:BE:EB", "3C:B0:ED", "2C:BE:EE", "04:5A:3D"];
 
-        // Query for paired Bluetooth devices
+    /// <summary>
+    /// Discover paired Bluetooth devices matching Nothing/CMF names or verified 3.10.7 MAC OUI prefixes.
+    /// </summary>
+    public async Task<List<(string Name, string Address, ulong BluetoothAddress, bool IsConnected)>> DiscoverDevicesWithStatusAsync()
+    {
+        var results = new List<(string Name, string Address, ulong BluetoothAddress, bool IsConnected)>();
+
         string selector = BluetoothDevice.GetDeviceSelectorFromPairingState(true);
         var devices = await DeviceInformation.FindAllAsync(selector);
 
@@ -48,17 +53,28 @@ public class BluetoothService : IDisposable
                 using var btDev = await BluetoothDevice.FromIdAsync(deviceInfo.Id);
                 if (btDev == null) continue;
 
-                string name = btDev.Name ?? "";
-                // Filter for Nothing devices by name and ensure it's not overly broad
-                if (name.StartsWith("Nothing", StringComparison.OrdinalIgnoreCase) ||
-                    name.StartsWith("CMF", StringComparison.OrdinalIgnoreCase) ||
-                    name.Equals("Ear", StringComparison.OrdinalIgnoreCase) ||
-                    (name.StartsWith("Ear (") && name.EndsWith(")")))
+                string btName = btDev.Name ?? "";
+                string infoName = deviceInfo.Name ?? "";
+                string name = (!string.IsNullOrWhiteSpace(btName) && !btName.StartsWith("Bluetooth ", StringComparison.OrdinalIgnoreCase))
+                    ? btName
+                    : (!string.IsNullOrWhiteSpace(infoName) ? infoName : btName);
+                string address = btDev.BluetoothAddress.ToString("X12");
+                string formattedAddr = string.Join(":",
+                    Enumerable.Range(0, 6).Select(i => address.Substring(i * 2, 2)));
+
+                bool macMatch = NothingMacPrefixes.Any(p => formattedAddr.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+                bool nameMatch = name.StartsWith("Nothing", StringComparison.OrdinalIgnoreCase) ||
+                                 name.StartsWith("CMF", StringComparison.OrdinalIgnoreCase) ||
+                                 name.Equals("Ear", StringComparison.OrdinalIgnoreCase) ||
+                                 (name.StartsWith("Ear (", StringComparison.OrdinalIgnoreCase) && name.EndsWith(")")) ||
+                                 name.StartsWith("Buds", StringComparison.OrdinalIgnoreCase) ||
+                                 name.StartsWith("Neckband", StringComparison.OrdinalIgnoreCase) ||
+                                 name.StartsWith("Headphone", StringComparison.OrdinalIgnoreCase);
+
+                if (macMatch || nameMatch)
                 {
-                    string address = btDev.BluetoothAddress.ToString("X12");
-                    string formattedAddr = string.Join(":",
-                        Enumerable.Range(0, 6).Select(i => address.Substring(i * 2, 2)));
-                    results.Add((name, formattedAddr, btDev.BluetoothAddress));
+                    bool isConnected = btDev.ConnectionStatus == BluetoothConnectionStatus.Connected;
+                    results.Add((name, formattedAddr, btDev.BluetoothAddress, isConnected));
                 }
             }
             catch (Exception ex)
@@ -67,7 +83,20 @@ public class BluetoothService : IDisposable
             }
         }
 
-        return results;
+        // Prioritize actively connected devices first, then alphabetical
+        return results
+            .OrderByDescending(d => d.IsConnected)
+            .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Discover paired Bluetooth devices that may be Nothing earbuds.
+    /// </summary>
+    public async Task<List<(string Name, string Address, ulong BluetoothAddress)>> DiscoverDevicesAsync()
+    {
+        var list = await DiscoverDevicesWithStatusAsync();
+        return list.Select(d => (d.Name, d.Address, d.BluetoothAddress)).ToList();
     }
 
     /// <summary>
@@ -122,6 +151,17 @@ public class BluetoothService : IDisposable
 
         if (service == null)
             throw new InvalidOperationException("No RFCOMM service found on device. Make sure earbuds are paired and nearby.");
+
+        // Non-intrusive SDP service inventory (detects BES OTA 66666666-... and Audiodo ASPEN 0000fdb3-...)
+        try
+        {
+            var allServices = await _btDevice.GetRfcommServicesAsync(BluetoothCacheMode.Cached);
+            DiscoveredServiceUuids = allServices.Services.Select(s => s.ServiceId.Uuid).Distinct().ToList();
+        }
+        catch
+        {
+            DiscoveredServiceUuids = [service.ServiceId.Uuid];
+        }
 
         _socket = new StreamSocket();
         await _socket.ConnectAsync(
